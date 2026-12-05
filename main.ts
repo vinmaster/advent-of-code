@@ -9,26 +9,27 @@ process.on('SIGINT', () => {
 
 let [, , year, day] = Bun.argv;
 const today = new Date();
-if (day === undefined) {
+
+if (year === undefined && day === undefined) {
+  day = today.getDate();
+  year = today.getFullYear();
+  // Puzzle day come out at 5am UTC (midnight EST)
+  console.log(`Current UTC time: ${today.getUTCHours()}`);
+  if (today.getUTCHours() >= 5) {
+    day += 1; // Get next day's puzzle
+  }
+} else if (year !== undefined && day === undefined) {
   day = year;
   year = today.getFullYear();
-} else {
-  year = year ?? today.getFullYear();
-  day = day ?? today.getDate();
 }
 
 // Puzzles come out in December (month 11).
 if (today.getUTCMonth() !== 11) {
   // If not December, default to last year's puzzles
   year -= 1;
-} else {
-  // If it is December, check time
-  // Puzzle day come out at 5am UTC (midnight EST)
-  if (today.getUTCHours() < 5) {
-    day -= 1; // It's still the previous puzzle day
-  }
 }
 
+console.log(`Running puzzle for year=${year} day=${day}`);
 let path = `${year}/day${day}`;
 
 if (day === undefined) {
