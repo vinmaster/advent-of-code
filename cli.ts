@@ -6,7 +6,6 @@ import type { Subprocess } from 'bun';
 // ## 1. Global Setup
 // -----------------------------------------------------------------
 
-// Global process handler for killing the spawned solution
 let proc: Subprocess | undefined;
 process.on('SIGINT', () => {
   console.log('\nCtrl-C was pressed');
@@ -14,7 +13,6 @@ process.on('SIGINT', () => {
   process.exit();
 });
 
-// --- Interfaces ---
 interface Config {
   SESSION_ID: string;
   USER_AGENT?: string;
@@ -37,9 +35,6 @@ interface ParsedArgs {
 // ## 2. Configuration & Utilities
 // -----------------------------------------------------------------
 
-/**
- * Loads and validates the config.json file.
- */
 async function loadConfig(): Promise<Config> {
   const configPath = 'config.json';
   if (!(await Bun.file(configPath).exists())) {
@@ -54,38 +49,24 @@ async function loadConfig(): Promise<Config> {
   return config;
 }
 
-/**
- * Calculates the default Advent of Code year and day.
- */
 function getDefaultAoCDate(): { year: number; day: number } {
-  const today = new Date();
-  let year = today.getFullYear();
-  let day = today.getDate();
+  // Puzzles unlock at 00:00 EST (UTC-5)
+  const est = new Date(Date.now() - 5 * 60 * 60 * 1000);
+  let year = est.getUTCFullYear();
+  const day = est.getUTCDate();
 
-  // Puzzles come out in December (month 11).
-  if (today.getUTCMonth() !== 11) {
-    // If not December, default to last year's puzzles
+  // If not December (month 11), default to last year's puzzles
+  if (est.getUTCMonth() !== 11) {
     year -= 1;
-  } else {
-    // If it is December, check time
-    // Puzzle day come out at 5am UTC (midnight EST)
-    if (today.getUTCHours() < 5) {
-      day -= 1; // It's still the previous puzzle day
-    }
   }
+
   return { year, day };
 }
 
-/**
- * Gets the absolute path for a given puzzle.
- */
 function getPuzzlePath(year: number, day: number): string {
   return path.join(process.cwd(), year.toString(), `day${day}`);
 }
 
-/**
- * Creates the year/day directory if it doesn't exist.
- */
 function maybeCreateDirectory(year: number, day: number) {
   const yearDirectory = path.join(process.cwd(), year.toString());
   const puzzlePath = getPuzzlePath(year, day);
@@ -97,11 +78,8 @@ function maybeCreateDirectory(year: number, day: number) {
   }
 }
 
-/**
- * Creates a standard set of headers for AoC requests.
- */
 function getAoCHeaders(config: Config): Record<string, string> {
-  let headers: Record<string, string> = {
+  const headers: Record<string, string> = {
     cookie: `session=${config.SESSION_ID}`,
   };
   if (config.USER_AGENT) {
@@ -116,7 +94,10 @@ function getAoCHeaders(config: Config): Record<string, string> {
 
 function printHelp() {
   console.log(`
-Usage: bun cli.ts [OPTIONS] [COMMAND]
+Usage:
+  bun cli.ts [DAY]                  Run puzzle for DAY of current AoC year
+  bun cli.ts [YEAR] [DAY]           Run puzzle for YEAR and DAY
+  bun cli.ts [OPTIONS] [COMMAND]
 
 If no command is provided, it will default to 'run'.
 
@@ -126,20 +107,17 @@ Commands:
   copy <ext>              Copies file with given extension from previous day
   submit <part> <answer>  Submit puzzle answer
   prompt                  Download and clean prompt
-  list <ext>              List solutions for the year. Can filter by extension
+  list [ext]              List solutions for the year. Can filter by extension
   help                    Print this message
 
 Options:
-  -d, --day <DAY>         Puzzle day [default: current day if in December]
-  -y, --year <YEAR>       Puzzle year [default: current year]
-  -o, --overwrite         Overwrite file if they already exist
+  -d, --day <DAY>         Puzzle day [default: current AoC day]
+  -y, --year <YEAR>       Puzzle year [default: current AoC year]
+  -o, --overwrite         Overwrite file if it already exists
   -h, --help              Print this message
 `);
 }
 
-/**
- * Runs the solution file for the given year and day.
- */
 async function runSolution(options: Options) {
   const { year, day } = options;
   console.log(`🏃 Running solution for Year ${year}, Day ${day}...`);
@@ -151,11 +129,9 @@ async function runSolution(options: Options) {
   }
 
   let filename = `day${day}.ts`;
-  let file = Bun.file(path.join(puzzlePath, filename));
-  if (!(await file.exists())) {
+  if (!(await Bun.file(path.join(puzzlePath, filename)).exists())) {
     filename = `day${day}.js`;
-    file = Bun.file(path.join(puzzlePath, filename));
-    if (!(await file.exists())) {
+    if (!(await Bun.file(path.join(puzzlePath, filename)).exists())) {
       console.error(`Error: Could not find 'day${day}.ts' or 'day${day}.js' in ${puzzlePath}`);
       process.exit(1);
     }
@@ -163,7 +139,7 @@ async function runSolution(options: Options) {
 
   console.time('⬅️ Finished in');
 
-  const delay = 3000; // 3 second timeout
+  const delay = 3000;
   const timeoutId = setTimeout(() => {
     if (proc) proc.kill();
     console.log(`Proc ran over ${delay}ms`);
@@ -174,7 +150,7 @@ async function runSolution(options: Options) {
     stdin: 'inherit',
     stdout: 'inherit',
     stderr: 'inherit',
-    onExit(proc, exitCode) {
+    onExit(_proc, exitCode) {
       if (exitCode !== 0) {
         console.log('Proc exited with code:', exitCode);
       } else {
@@ -185,9 +161,6 @@ async function runSolution(options: Options) {
   });
 }
 
-/**
- * Downloads the puzzle input.
- */
 async function downloadInput(options: Options, config: Config) {
   const { year, day, overwrite } = options;
   const filePath = path.join(getPuzzlePath(year, day), 'input.txt');
@@ -201,7 +174,7 @@ async function downloadInput(options: Options, config: Config) {
   const response = await fetch(url, { headers: getAoCHeaders(config) });
 
   if (!response.ok) {
-    console.error(`Error downloading input: ${response.statusText}`);
+    console.error(`Error downloading input: ${response.status} ${response.statusText}`);
     return;
   }
 
@@ -210,9 +183,6 @@ async function downloadInput(options: Options, config: Config) {
   console.log(`Input downloaded to: ${filePath}`);
 }
 
-/**
- * Copies a template file from the most recent previous day.
- */
 function copyFile(ext: string | undefined, options: Options) {
   const { year, day, overwrite } = options;
   if (!ext) {
@@ -245,9 +215,9 @@ function copyFile(ext: string | undefined, options: Options) {
     }
   };
 
-  findAndCopy(year, day - 1); // Search current year
+  findAndCopy(year, day - 1);
   if (!isComplete) {
-    findAndCopy(year - 1, 25); // Search previous year
+    findAndCopy(year - 1, 25);
   }
 
   if (!isComplete) {
@@ -255,9 +225,6 @@ function copyFile(ext: string | undefined, options: Options) {
   }
 }
 
-/**
- * Submits a puzzle answer.
- */
 async function submit(
   part: string | undefined,
   answer: string | undefined,
@@ -283,7 +250,7 @@ async function submit(
   try {
     const matches = result.match(/<article>(.*?)<\/article>/s);
     if (matches && matches[1]) {
-      let message = matches[1]
+      const message = matches[1]
         .replace(/<[^>]*>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
@@ -296,34 +263,29 @@ async function submit(
   }
 }
 
-/**
- * Downloads the puzzle prompt as a README.md.
- */
-async function downloadPrompt(options: Options, config: Config) {
+async function downloadPrompt(options: Options, config: Config): Promise<boolean> {
   const { year, day, overwrite } = options;
   const filePath = path.join(getPuzzlePath(year, day), 'README.md');
 
   if (!overwrite && fs.existsSync(filePath)) {
     console.log(`Prompt already exists: ${filePath} (Use -o to overwrite)`);
-    return;
+    return false;
   }
 
   const url = `https://adventofcode.com/${year}/day/${day}`;
   const response = await fetch(url, { headers: getAoCHeaders(config) });
 
   if (!response.ok) {
-    console.error(`Error downloading prompt: ${response.statusText}`);
-    return;
+    console.error(`Error downloading prompt: ${response.status} ${response.statusText}`);
+    return false;
   }
 
   maybeCreateDirectory(year, day);
   await Bun.write(filePath, response);
   console.log(`Prompt downloaded to: ${filePath}`);
+  return true;
 }
 
-/**
- * Cleans the downloaded prompt HTML into usable Markdown.
- */
 function cleanPrompt(options: Options) {
   const { year, day } = options;
   const filePath = path.join(getPuzzlePath(year, day), 'README.md');
@@ -333,10 +295,10 @@ function cleanPrompt(options: Options) {
     return;
   }
 
-  let file = fs.readFileSync(filePath, 'utf8');
-  let lines = file.split('\n');
+  const file = fs.readFileSync(filePath, 'utf8');
+  const lines = file.split('\n');
   let isMain = false;
-  let newLines = [];
+  const newLines: string[] = [];
 
   for (const line of lines) {
     if (line.includes('<main>')) {
@@ -355,9 +317,6 @@ function cleanPrompt(options: Options) {
   console.log(`Prompt cleaned: ${filePath}`);
 }
 
-/**
- * Lists all solution files for a given year.
- */
 async function listFiles(ext: string | undefined, options: Options) {
   const { year } = options;
   const yearPath = path.join(process.cwd(), year.toString());
@@ -367,17 +326,18 @@ async function listFiles(ext: string | undefined, options: Options) {
     return;
   }
 
-  let days = (await fs.promises.readdir(yearPath)) as string[];
-  days = days
-    .filter(d => d.startsWith('day'))
-    .map(d => Number(d.replace('day', '')))
+  const entries = await fs.promises.readdir(yearPath, { withFileTypes: true });
+  const days = entries
+    .filter(e => e.isDirectory() && e.name.startsWith('day'))
+    .map(e => Number(e.name.replace('day', '')))
+    .filter(n => !Number.isNaN(n))
     .sort((a, b) => a - b)
     .map(n => `day${n}`);
 
   console.log(`Solution files for ${year}:`);
   for (const day of days) {
     const dayPath = path.join(yearPath, day);
-    let files = (await fs.promises.readdir(dayPath)) as string[];
+    let files = await fs.promises.readdir(dayPath);
 
     files = files.filter(f => !f.endsWith('.md') && !f.endsWith('.txt') && f !== 'README.md');
 
@@ -395,9 +355,6 @@ async function listFiles(ext: string | undefined, options: Options) {
 // ## 4. Manual Argument Parser
 // -----------------------------------------------------------------
 
-/**
- * Manually parses Bun.argv into our clean interface.
- */
 function parseArgs(argv: string[]): ParsedArgs {
   const { year: defaultYear, day: defaultDay } = getDefaultAoCDate();
   const options: Options = {
@@ -408,12 +365,11 @@ function parseArgs(argv: string[]): ParsedArgs {
   };
   let command: string | null = null;
   const positionalArgs: string[] = [];
-  const rawArgs = argv.slice(2); // Skip 'bun' and 'cli.ts'
+  const rawArgs = argv.slice(2);
 
   for (let i = 0; i < rawArgs.length; i++) {
     const arg = rawArgs[i];
 
-    // Handle flags
     if (arg.startsWith('-')) {
       switch (arg) {
         case '-h':
@@ -427,8 +383,9 @@ function parseArgs(argv: string[]): ParsedArgs {
         case '-y':
         case '--year':
           if (i + 1 < rawArgs.length && !rawArgs[i + 1].startsWith('-')) {
-            options.year = parseInt(rawArgs[i + 1], 10);
-            i++; // Skip the next arg
+            const parsed = parseInt(rawArgs[++i], 10);
+            if (!Number.isNaN(parsed)) options.year = parsed;
+            else console.warn(`Warning: Invalid year '${rawArgs[i]}'`);
           } else {
             console.warn(`Warning: ${arg} flag requires a value.`);
           }
@@ -436,24 +393,29 @@ function parseArgs(argv: string[]): ParsedArgs {
         case '-d':
         case '--day':
           if (i + 1 < rawArgs.length && !rawArgs[i + 1].startsWith('-')) {
-            options.day = parseInt(rawArgs[i + 1], 10);
-            i++; // Skip the next arg
+            const parsed = parseInt(rawArgs[++i], 10);
+            if (!Number.isNaN(parsed)) options.day = parsed;
+            else console.warn(`Warning: Invalid day '${rawArgs[i]}'`);
           } else {
             console.warn(`Warning: ${arg} flag requires a value.`);
           }
           break;
         default:
           if (arg.startsWith('--year=')) {
-            options.year = parseInt(arg.split('=')[1], 10);
+            const parsed = parseInt(arg.split('=')[1], 10);
+            if (!Number.isNaN(parsed)) options.year = parsed;
           } else if (arg.startsWith('--day=')) {
-            options.day = parseInt(arg.split('=')[1], 10);
+            const parsed = parseInt(arg.split('=')[1], 10);
+            if (!Number.isNaN(parsed)) options.day = parsed;
           } else {
             console.warn(`Warning: Unknown option '${arg}'`);
           }
       }
     } else {
-      // Handle command and positional args
-      if (command === null) {
+      // Allow `bun cli.ts <day>` or `bun cli.ts <year> <day>` without typing `run`
+      if (command === null && /^\d+$/.test(arg)) {
+        positionalArgs.push(arg);
+      } else if (command === null) {
         command = arg;
       } else {
         positionalArgs.push(arg);
@@ -461,13 +423,19 @@ function parseArgs(argv: string[]): ParsedArgs {
     }
   }
 
-  // Set default command
+  // If only numeric positional args were provided, treat as `run` with [day] or [year, day]
   if (command === null && !options.help) {
     command = 'run';
+    if (positionalArgs.length === 1) {
+      options.day = parseInt(positionalArgs[0], 10);
+    } else if (positionalArgs.length >= 2) {
+      options.year = parseInt(positionalArgs[0], 10);
+      options.day = parseInt(positionalArgs[1], 10);
+    }
   }
 
   return {
-    command: command || 'help', // Default to 'help' if null
+    command: command || 'help',
     options,
     args: positionalArgs,
   };
@@ -477,36 +445,38 @@ function parseArgs(argv: string[]): ParsedArgs {
 // ## 5. Main Execution Router
 // -----------------------------------------------------------------
 
-/**
- * Main entry point for the script.
- */
 async function main() {
-  const CONFIG = await loadConfig();
   const { command, options, args } = parseArgs(Bun.argv);
 
   if (options.help || command === 'help') {
     printHelp();
     return;
   }
+  console.log(`Running for year=${options.year} day=${options.day}`);
 
-  // Route to the correct command function
   switch (command) {
     case 'run':
       await runSolution(options);
       break;
-    case 'input':
-      await downloadInput(options, CONFIG);
+    case 'input': {
+      const config = await loadConfig();
+      await downloadInput(options, config);
       break;
+    }
     case 'copy':
       copyFile(args[0], options);
       break;
-    case 'submit':
-      await submit(args[0], args[1], options, CONFIG);
+    case 'submit': {
+      const config = await loadConfig();
+      await submit(args[0], args[1], options, config);
       break;
-    case 'prompt':
-      await downloadPrompt(options, CONFIG);
-      cleanPrompt(options); // Run clean after download
+    }
+    case 'prompt': {
+      const config = await loadConfig();
+      const downloaded = await downloadPrompt(options, config);
+      if (downloaded) cleanPrompt(options);
       break;
+    }
     case 'list':
       await listFiles(args[0], options);
       break;
@@ -516,7 +486,6 @@ async function main() {
   }
 }
 
-// Run the main function
 main().catch(err => {
   console.error('Script failed:', err);
   process.exit(1);

@@ -1,74 +1,87 @@
 import fs from 'fs';
+import path from 'path';
+import type { Subprocess } from 'bun';
 
-let proc;
+let proc: Subprocess | undefined;
 process.on('SIGINT', () => {
-  console.log('Ctrl-C was pressed');
-  if (proc) proc.kill(); // TODO check if needed
-  process.exit(); // TODO check if needed
+  console.log('\nCtrl-C was pressed');
+  if (proc) proc.kill();
+  process.exit();
 });
 
-let [, , year, day] = Bun.argv;
-const today = new Date();
+function getDefaultAoCDate(): { year: number; day: number } {
+  // Puzzles unlock at 00:00 EST (UTC-5)
+  const est = new Date(Date.now() - 5 * 60 * 60 * 1000);
+  let year = est.getUTCFullYear();
+  const day = est.getUTCDate();
 
-if (year === undefined && day === undefined) {
-  day = today.getDate();
-  year = today.getFullYear();
-  // Puzzle day come out at 5am UTC (midnight EST)
-  console.log(`Current UTC time: ${today.getUTCHours()}`);
-  if (today.getUTCHours() >= 5) {
-    day += 1; // Get next day's puzzle
+  // If not December (month 11), default to last year's puzzles
+  if (est.getUTCMonth() !== 11) {
+    year -= 1;
   }
-} else if (year !== undefined && day === undefined) {
-  day = year;
-  year = today.getFullYear();
+
+  return { year, day };
 }
 
-// Puzzles come out in December (month 11).
-if (today.getUTCMonth() !== 11) {
-  // If not December, default to last year's puzzles
-  year -= 1;
+const [, , arg1, arg2] = Bun.argv;
+const defaultDate = getDefaultAoCDate();
+
+let year: number;
+let day: number;
+
+if (arg1 === undefined && arg2 === undefined) {
+  // No params: use current AoC date
+  ({ year, day } = defaultDate);
+} else if (arg2 === undefined) {
+  // One param: day only
+  year = defaultDate.year;
+  day = parseInt(arg1, 10);
+} else {
+  // Two params: year and day
+  year = parseInt(arg1, 10);
+  day = parseInt(arg2, 10);
 }
 
-console.log(`Running puzzle for year=${year} day=${day}`);
-let path = `${year}/day${day}`;
-
-if (day === undefined) {
-  console.error(`Input error: year=${year} and day=${day}`);
+if (Number.isNaN(year) || Number.isNaN(day)) {
+  console.error(`Input error: invalid year (${arg1}) or day (${arg2})`);
   process.exit(1);
 }
 
-// let file = Bun.file(path);
-// if (!(await file.exists())) {
-if (!fs.existsSync(path)) {
-  console.error(`Input error: path doesn't exist '${path}'`);
+console.log(`Running puzzle for year=${year} day=${day}`);
+const puzzlePath = path.join(process.cwd(), year.toString(), `day${day}`);
+
+if (!fs.existsSync(puzzlePath)) {
+  console.error(`Input error: path doesn't exist '${puzzlePath}'`);
   process.exit(1);
 }
 
 let filename = `day${day}.ts`;
-let file = Bun.file(`${path}/${filename}`);
-if (!(await file.exists())) {
+if (!(await Bun.file(path.join(puzzlePath, filename)).exists())) {
   filename = `day${day}.js`;
+  if (!(await Bun.file(path.join(puzzlePath, filename)).exists())) {
+    console.error(
+      `Input error: could not find 'day${day}.ts' or 'day${day}.js' in '${puzzlePath}'`
+    );
+    process.exit(1);
+  }
 }
 
 console.time('⬅️ Finished in');
 
-let delay = 10000;
-let timeoutId = setTimeout(() => {
-  if (proc) proc.kill(); // TODO check if needed
+const delay = 10000;
+const timeoutId = setTimeout(() => {
+  if (proc) proc.kill();
   console.log(`Proc ran over ${delay}ms`);
 }, delay);
 
 proc = Bun.spawn(['bun', filename], {
-  cwd: path,
+  cwd: puzzlePath,
   stdin: null,
   stdout: 'inherit',
   stderr: 'inherit',
-  onExit(proc, exitCode, signalCode, error) {
+  onExit(proc, exitCode) {
     if (exitCode !== 0) {
-      console.log('Proc killed:', proc.killed);
-      // console.log('Exit code:', exitCode);
-      // console.log('Signal code:', signalCode);
-      // console.log('Error:', error);
+      console.log('Proc killed:', proc.killed, 'Exit code:', exitCode);
     } else {
       console.timeEnd('⬅️ Finished in');
     }
